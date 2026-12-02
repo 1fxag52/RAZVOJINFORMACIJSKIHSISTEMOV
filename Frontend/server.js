@@ -18,12 +18,13 @@ app.all('/api/{*splat}', async (req, res) => {
             method: req.method,
             url: `http://localhost:8080${req.originalUrl}`,
             data: req.body,
-            headers: { 'Content-Type': 'application/json' }
+            // 👇 CHANGE THIS LINE: Forward all headers from the frontend
+            headers: req.headers 
         });
         res.status(response.status).json(response.data);
     } catch (error) {
-        res.status(error.response?.status || 500).json(error.response?.data || {});
+        console.error("Proxy Error:", error.message);
+        res.status(error.response?.status || 500).json(error.response?.data || { error: "Napaka na strežniku" });
     }
 });
-
 app.listen(PORT, () => console.log(`Frontend teče na http://localhost:${PORT}`));

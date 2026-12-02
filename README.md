@@ -63,3 +63,6 @@ Navodila za razvijalce:
 Standardi kodiranja:
 Uprabljamo camelCase pri Javi,
 
+
+Povezava:IRS NUJNO/docs/user-stories_v2.md
+

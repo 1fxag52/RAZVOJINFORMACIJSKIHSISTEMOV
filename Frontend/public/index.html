@@ -8,18 +8,85 @@
         .trip { border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; border-radius: 5px; }
         .filters { margin-bottom: 20px; padding: 10px; background-color: #f9f9f9; border: 1px solid #ddd; border-radius: 5px; }
         input, button { padding: 5px; margin-right: 10px; }
+
+        .auth-bar {
+            position: fixed; top: 10px; right: 20px;
+            display: flex; gap: 10px; align-items: center;
+            background: #fff; padding: 8px 12px; border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,.15); z-index: 100;
+        }
+        .auth-btn-primary { background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer; }
+        .auth-btn-secondary { background:#e5e7eb; color:#111; border:none; border-radius:4px; cursor:pointer; }
+
+        .modal-backdrop {
+            position: fixed; inset: 0; background: rgba(0,0,0,.45);
+            display: none; align-items: center; justify-content: center; z-index: 200;
+        }
+        .modal-backdrop.show { display: flex; }
+        .modal { background:#fff; padding: 20px; border-radius: 10px; width: 320px; }
+        .modal h3 { margin-top: 0; }
+        .modal input { display:block; width: 100%; margin-bottom: 10px; box-sizing: border-box; }
+        .modal .tabs { display:flex; margin-bottom: 15px; }
+        .modal .tabs button { flex: 1; padding: 8px; border: none; background:#f1f1f1; cursor:pointer; }
+        .modal .tabs button.active { background:#2563eb; color:#fff; }
+        .modal .msg { font-size: 13px; color: #b91c1c; min-height: 18px; margin-top: 5px; }
+
+        .trip-actions { margin-top: 8px; }
+        .trip-actions button { font-size: 12px; padding: 3px 8px; border-radius:4px; border:none; cursor:pointer; }
+        .btn-edit { background:#f59e0b; color:#fff; }
+        .btn-delete { background:#dc2626; color:#fff; }
     </style>
 </head>
 <body>
     <h1>Moja potovanja</h1>
-    
-    <!-- NOVO: Orodna vrstica za iskanje in filtriranje -->
+
+    <div class="auth-bar" id="authBar">
+        <span id="authStatus">Ni prijavljen</span>
+        <button id="openAuthBtn" class="auth-btn-primary">Prijava</button>
+        <button id="logoutBtn" class="auth-btn-secondary" style="display:none;">Odjava</button>
+    </div>
+
+    <div class="modal-backdrop" id="authModal">
+        <div class="modal">
+            <div class="tabs">
+                <button id="tabSignin" class="active">Prijava</button>
+                <button id="tabSignup">Registracija</button>
+            </div>
+            <form id="authForm">
+                <input id="authUsername" placeholder="Uporabniško ime" autocomplete="username" required>
+                <input id="authPassword" type="password" placeholder="Geslo" autocomplete="current-password" required>
+                <button type="submit" class="auth-btn-primary" style="width:100%;">Naprej</button>
+                <div class="msg" id="authMsg"></div>
+            </form>
+        </div>
+    </div>
+
     <div class="filters">
         <input type="text" id="searchInput" placeholder="Iskanje po lokaciji ali opisu...">
         <input type="date" id="dateFilter">
         <button onclick="loadTrips()">Išči / Filtriraj</button>
         <button onclick="resetFilters()">Počisti</button>
     </div>
+
+    
+<div class="modal-backdrop" id="editModal">
+    <div class="modal">
+        <h3>Uredi potovanje</h3>
+        <form id="editForm">
+            <input type="hidden" id="editId">
+            <input id="editLokacija" placeholder="Lokacija" required>
+            <input id="editStart" type="date" required>
+            <input id="editKonec" type="date" required>
+            <input id="editOpis" placeholder="Opis" required>
+            <div style="display:flex; gap:10px; margin-top:10px;">
+                <button type="submit" class="auth-btn-primary" style="flex:1;">Shrani</button>
+                <button type="button" class="auth-btn-secondary" onclick="closeEditModal()" style="flex:1;">Prekliči</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+    
 
     <div id="trips"></div>
 
@@ -33,78 +100,204 @@
     </form>
 
     <script>
-        // Posodobljena funkcija za nalaganje (bere vrednosti iz filtrov)
-            async function loadTrips() {
-            const search = document.getElementById('searchInput').value;
-            // Preberemo datum iz inputa
-            let dateFilter = document.getElementById('dateFilter').value;
-            
-            let url = '/api/trips?';
-            if (search) url += `search=${encodeURIComponent(search)}&`;
-            
-            // Če je datum izbran, ga dodamo
-            if (dateFilter) {
-                url += `startDate=${dateFilter}`;
-            }
+        let currentUser = null;
+        let authMode = "signin";
 
-            // Odstranimo morebitni zadnji '&' ali '?'
-            url = url.replace(/[?&]$/, '');
-
-            try {
-                const res = await fetch(url);
-                
-                // Če strežnik vrne napako (npr. 400 ali 500), jo ujamemo
-                if (!res.ok) {
-                    const errorText = await res.text();
-                    console.error("Napaka s strežnika:", res.status, errorText);
-                    document.getElementById('trips').innerHTML = `<p style="color:red;">Napaka pri nalaganju (${res.status}). Preveri konzolo (F12).</p>`;
-                    return;
-                }
-
-                const trips = await res.json();
-                
-                if (trips.length === 0) {
-                    document.getElementById('trips').innerHTML = '<p>Ni najdenih potovanj.</p>';
-                    return;
-                }
-
-                document.getElementById('trips').innerHTML = trips.map(t => 
-                    `<div class="trip">
-                        <strong>${t.lokacija}</strong> (${t.start} - ${t.konec})<br>
-                        <small>${t.opis}</small>
-                    </div>`
-                ).join('');
-            } catch (err) {
-                console.error("Omrežna napaka:", err);
-            }
+        function authHeaders() {
+            return currentUser ? { "X-User-Id": String(currentUser.id) } : {};
         }
-    
 
-        // Funkcija za ponastavitev filtrov
-        function resetFilters() {
-            document.getElementById('searchInput').value = '';
-            document.getElementById('dateFilter').value = '';
+        // ---------- auth modal ----------
+        function openAuthModal(mode) {
+            authMode = mode;
+            document.getElementById("tabSignin").classList.toggle("active", mode === "signin");
+            document.getElementById("tabSignup").classList.toggle("active", mode === "signup");
+            document.getElementById("authMsg").textContent = "";
+            document.getElementById("authModal").classList.add("show");
+        }
+        function closeAuthModal() {
+            document.getElementById("authModal").classList.remove("show");
+        }
+
+        document.getElementById("openAuthBtn").onclick = () => openAuthModal("signin");
+        document.getElementById("tabSignin").onclick = () => openAuthModal("signin");
+        document.getElementById("tabSignup").onclick = () => openAuthModal("signup");
+
+        document.getElementById("logoutBtn").onclick = () => {
+            currentUser = null;
+            renderAuthBar();
             loadTrips();
-        }
+        };
 
-        document.getElementById('tripForm').addEventListener('submit', async (e) => {
+        document.getElementById("authForm").addEventListener("submit", async (e) => {
             e.preventDefault();
-            const trip = {
-                lokacija: document.getElementById('lokacija').value,
-                start: document.getElementById('start').value,
-                konec: document.getElementById('konec').value,
-                opis: document.getElementById('opis').value
-            };
-            await fetch('/api/trips', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(trip)
+            const username = document.getElementById("authUsername").value.trim();
+            const password = document.getElementById("authPassword").value;
+            const msg = document.getElementById("authMsg");
+            msg.textContent = "";
+
+            const endpoint = authMode === "signup" ? "/api/auth/register" : "/api/auth/login";
+            const res = await fetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, password })
             });
-            document.getElementById('tripForm').reset();
+
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                msg.textContent = err.error || "Napaka.";
+                return;
+            }
+
+            currentUser = await res.json();   // { id, username, admin }
+            renderAuthBar();
+            closeAuthModal();
+            document.getElementById("authForm").reset();
             loadTrips();
         });
 
-        // Ob zagonu naloži vsa potovanja
+        function renderAuthBar() {
+            const status = document.getElementById("authStatus");
+            const openBtn = document.getElementById("openAuthBtn");
+            const logoutBtn = document.getElementById("logoutBtn");
+            if (currentUser) {
+                status.textContent = currentUser.username + (currentUser.admin ? " (admin)" : "");
+                openBtn.style.display = "none";
+                logoutBtn.style.display = "inline-block";
+            } else {
+                status.textContent = "Ni prijavljen";
+                openBtn.style.display = "inline-block";
+                logoutBtn.style.display = "none";
+            }
+        }
+
+        // ---------- trips ----------
+       function editTrip(id) {
+    // Find the trip in the current list to pre-fill the form
+    // (We can just fetch it from the DOM or assume the user wants to type new ones)
+    document.getElementById("editId").value = id;
+    
+    // Clear previous values
+    document.getElementById("editLokacija").value = "";
+    document.getElementById("editStart").value = "";
+    document.getElementById("editKonec").value = "";
+    document.getElementById("editOpis").value = "";
+    
+    // Show the modal
+    document.getElementById("editModal").classList.add("show");
+}
+
+function closeEditModal() {
+    document.getElementById("editModal").classList.remove("show");
+}
+
+document.getElementById("editForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("editId").value;
+    
+    const lokacija = document.getElementById("editLokacija").value;
+    const start = document.getElementById("editStart").value;
+    const konec = document.getElementById("editKonec").value;
+    const opis = document.getElementById("editOpis").value;
+
+    const res = await fetch(`/api/trips/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ lokacija, start, konec, opis })
+    });
+
+    if (res.status === 403) { 
+        alert("Samo admin lahko ureja."); 
+        return; 
+    }
+    
+    if (!res.ok) {
+        alert("Napaka pri shranjevanju!");
+        return;
+    }
+    
+    closeEditModal();
+    loadTrips();
+});
+
+async function loadTrips() {
+    const search = document.getElementById("searchInput").value.trim();
+    const date = document.getElementById("dateFilter").value;
+    const params = new URLSearchParams();
+    if (search) params.append("search", search);
+    if (date) params.append("startDate", date);
+    const url = "/api/trips" + (params.toString() ? "?" + params : "");
+
+            const res = await fetch(url);
+            if (!res.ok) {
+                document.getElementById("trips").innerHTML =
+                    `<p style="color:red;">Napaka pri nalaganju (${res.status}).</p>`;
+                return;
+            }
+            const trips = await res.json();
+
+            if (trips.length === 0) {
+                document.getElementById("trips").innerHTML = "<p>Ni najdenih potovanj.</p>";
+                return;
+            }
+
+            const isAdmin = currentUser && currentUser.admin === true;
+            document.getElementById("trips").innerHTML = trips.map(t => `
+                <div class="trip">
+                    <strong>${escapeHtml(t.lokacija)}</strong> (${t.start} - ${t.konec})<br>
+                    <small>${escapeHtml(t.opis)}</small>
+                    ${isAdmin ? `
+                        <div class="trip-actions">
+                            <button class="btn-edit" onclick="editTrip(${t.id})">Uredi</button>
+                            <button class="btn-delete" onclick="deleteTrip(${t.id})">Izbriši</button>
+                        </div>` : ""}
+                </div>
+            `).join("");
+        }
+
+        function escapeHtml(s) {
+            return String(s ?? "").replace(/[&<>"']/g, c => ({
+                "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+            }[c]));
+        }
+
+        async function deleteTrip(id) {
+            if (!confirm("Izbrišem to potovanje?")) return;
+            const res = await fetch(`/api/trips/${id}`, {
+                method: "DELETE",
+                headers: authHeaders()
+            });
+            if (res.status === 403) { alert("Samo admin lahko briše."); return; }
+            loadTrips();
+        }
+
+        document.getElementById("tripForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            if (!currentUser) { openAuthModal("signin"); return; }
+
+            const trip = {
+                lokacija: document.getElementById("lokacija").value,
+                start: document.getElementById("start").value,
+                konec: document.getElementById("konec").value,
+                opis: document.getElementById("opis").value
+            };
+            const res = await fetch("/api/trips", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...authHeaders() },
+                body: JSON.stringify(trip)
+            });
+            if (res.status === 401) { openAuthModal("signin"); return; }
+            document.getElementById("tripForm").reset();
+            loadTrips();
+        });
+
+        function resetFilters() {
+            document.getElementById("searchInput").value = "";
+            document.getElementById("dateFilter").value = "";
+            loadTrips();
+        }
+
+        renderAuthBar();
         loadTrips();
     </script>
 </body>

@@ -2,6 +2,7 @@ package com.example.potovanja.controller;
 
 import com.example.potovanja.model.Trip;
 import com.example.potovanja.repository.PotovanjeRepo;
+import com.example.potovanja.repository.UserRepo;
 
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -16,45 +17,47 @@ import java.util.List;
 public class TripController {
 
     private final PotovanjeRepo repo;
+    private final UserRepo users;
 
-    public TripController(PotovanjeRepo repo) {
+    public TripController(PotovanjeRepo repo, UserRepo users) {
         this.repo = repo;
+        this.users = users;
     }
 
-        // READ all (z iskanjem in filtriranjem)
+    private boolean isAdmin(Integer userId) {
+    if (userId == null) return false;
+    return users.findById(userId).map(u -> u.getIsAdmin()).orElse(false);
+}
+
+    // READ (javno)
     @GetMapping
     public List<Trip> getAll(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate) {
-        
-        // Če ni nobenega parametra, vrni vse
-        if (search == null && startDate == null) {
-            return repo.findAll();
-        }
-        
-        // Če je samo iskanje
-        if (search != null && startDate == null) {
-            return repo.searchByText(search);
-        }
-        
-        // Če je samo datum
-        if (search == null && startDate != null) {
-            return repo.filterByDate(startDate);
-        }
-        
-        // Če sta oba
+
+        if (search == null && startDate == null) return repo.findAll();
+        if (search != null && startDate == null) return repo.searchByText(search);
+        if (search == null && startDate != null) return repo.filterByDate(startDate);
         return repo.searchAndFilter(search, startDate);
     }
 
-    // CREATE
+    // CREATE (vsak prijavljen)
     @PostMapping
-    public Trip create(@RequestBody Trip trip) {
-        return repo.save(trip);
+    public ResponseEntity<?> create(@RequestBody Trip trip,
+                                    @RequestHeader(value = "X-User-Id", required = false) Integer userId) {
+        if (userId == null || users.findById(userId).isEmpty()) {
+            return ResponseEntity.status(401).body("Prijavi se.");
+        }
+        return ResponseEntity.ok(repo.save(trip));
     }
 
-    // UPDATE
+    // UPDATE (samo admin)
     @PutMapping("/{id}")
-    public ResponseEntity<Trip> update(@PathVariable Integer id, @RequestBody Trip updated) {
+    public ResponseEntity<?> update(@PathVariable Integer id,
+                                    @RequestBody Trip updated,
+                                    @RequestHeader(value = "X-User-Id", required = false) Integer userId) {
+        if (!isAdmin(userId)) return ResponseEntity.status(403).body("Samo admin lahko ureja.");
+
         return repo.findById(id)
                 .map(existing -> {
                     existing.setLokacija(updated.getLokacija());
@@ -66,12 +69,13 @@ public class TripController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    // DELETE
+    // DELETE (samo admin)
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Integer id) {
-        if (!repo.existsById(id)) {
-            return ResponseEntity.notFound().build();
-        }
+    public ResponseEntity<?> delete(@PathVariable Integer id,
+                                    @RequestHeader(value = "X-User-Id", required = false) Integer userId) {
+        if (!isAdmin(userId)) return ResponseEntity.status(403).body("Samo admin lahko briše.");
+        if (!repo.existsById(id)) return ResponseEntity.notFound().build();
+
         repo.deleteById(id);
         return ResponseEntity.noContent().build();
     }
