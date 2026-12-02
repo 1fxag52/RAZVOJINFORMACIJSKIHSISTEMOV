@@ -1,0 +1,4 @@
+com\example\potovanja\repository\PotovanjeRepo.class
+com\example\potovanja\controller\TripController.class
+com\example\potovanja\PotovanjaApplication.class
+com\example\potovanja\model\Trip.class

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+    <meta charset="UTF-8">
+    <title>Potovanja</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        .trip { border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; border-radius: 5px; }
+        .filters { margin-bottom: 20px; padding: 10px; background-color: #f9f9f9; border: 1px solid #ddd; border-radius: 5px; }
+        input, button { padding: 5px; margin-right: 10px; }
+    </style>
+</head>
+<body>
+    <h1>Moja potovanja</h1>
+    
+    <!-- NOVO: Orodna vrstica za iskanje in filtriranje -->
+    <div class="filters">
+        <input type="text" id="searchInput" placeholder="Iskanje po lokaciji ali opisu...">
+        <input type="date" id="dateFilter">
+        <button onclick="loadTrips()">Išči / Filtriraj</button>
+        <button onclick="resetFilters()">Počisti</button>
+    </div>
+
+    <div id="trips"></div>
+
+    <h2>Dodaj novo potovanje</h2>
+    <form id="tripForm">
+        <input id="lokacija" placeholder="Lokacija" required>
+        <input id="start" type="date" required>
+        <input id="konec" type="date" required>
+        <input id="opis" placeholder="Opis" required>
+        <button type="submit">Dodaj</button>
+    </form>
+
+    <script>
+        // Posodobljena funkcija za nalaganje (bere vrednosti iz filtrov)
+            async function loadTrips() {
+            const search = document.getElementById('searchInput').value;
+            // Preberemo datum iz inputa
+            let dateFilter = document.getElementById('dateFilter').value;
+            
+            let url = '/api/trips?';
+            if (search) url += `search=${encodeURIComponent(search)}&`;
+            
+            // Če je datum izbran, ga dodamo
+            if (dateFilter) {
+                url += `startDate=${dateFilter}`;
+            }
+
+            // Odstranimo morebitni zadnji '&' ali '?'
+            url = url.replace(/[?&]$/, '');
+
+            try {
+                const res = await fetch(url);
+                
+                // Če strežnik vrne napako (npr. 400 ali 500), jo ujamemo
+                if (!res.ok) {
+                    const errorText = await res.text();
+                    console.error("Napaka s strežnika:", res.status, errorText);
+                    document.getElementById('trips').innerHTML = `<p style="color:red;">Napaka pri nalaganju (${res.status}). Preveri konzolo (F12).</p>`;
+                    return;
+                }
+
+                const trips = await res.json();
+                
+                if (trips.length === 0) {
+                    document.getElementById('trips').innerHTML = '<p>Ni najdenih potovanj.</p>';
+                    return;
+                }
+
+                document.getElementById('trips').innerHTML = trips.map(t => 
+                    `<div class="trip">
+                        <strong>${t.lokacija}</strong> (${t.start} - ${t.konec})<br>
+                        <small>${t.opis}</small>
+                    </div>`
+                ).join('');
+            } catch (err) {
+                console.error("Omrežna napaka:", err);
+            }
+        }
+    
+
+        // Funkcija za ponastavitev filtrov
+        function resetFilters() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('dateFilter').value = '';
+            loadTrips();
+        }
+
+        document.getElementById('tripForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const trip = {
+                lokacija: document.getElementById('lokacija').value,
+                start: document.getElementById('start').value,
+                konec: document.getElementById('konec').value,
+                opis: document.getElementById('opis').value
+            };
+            await fetch('/api/trips', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(trip)
+            });
+            document.getElementById('tripForm').reset();
+            loadTrips();
+        });
+
+        // Ob zagonu naloži vsa potovanja
+        loadTrips();
+    </script>
+</body>
+</html>
